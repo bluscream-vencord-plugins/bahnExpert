@@ -11,7 +11,7 @@ import { Logger } from "@utils/Logger";
 import definePlugin from "@utils/types";
 import { type Channel } from "@vencord/discord-types";
 import { ChannelType } from "@vencord/discord-types/enums";
-import { Menu } from "@webpack/common";
+import { lodash, Menu } from "@webpack/common";
 
 import { findStation, findTrain, formatTrainDateLabel, nextDepartures, resolveTrainDate } from "./api";
 import { BahnExpertError } from "./bahn-expert-ts/src";
@@ -71,7 +71,7 @@ export default definePlugin({
             async execute(args, ctx) {
                 const term = findOption(args, "station", "");
                 const via = findOption(args, "via", "");
-                const count = findOption(args, "count", 10);
+                const count = lodash.clamp(findOption(args, "count", 10), 1, 25);
 
                 try {
                     const place = await findStation(term);
@@ -121,17 +121,20 @@ export default definePlugin({
 
     contextMenus: {
         "channel-context"(children, { channel }: { channel: Channel; }) {
-            if (channel.type !== ChannelType.GUILD_VOICE) return;
+            const { menuToggle, menuConfigure, active } = settings.store;
+            if (channel.type !== ChannelType.GUILD_VOICE || !menuToggle && !menuConfigure) return;
 
             children.push(
                 <Menu.MenuGroup>
-                    <Menu.MenuCheckboxItem
-                        id={PATTERNS.menuIds.active}
-                        label="Bahn Status"
-                        checked={settings.store.active}
-                        action={() => { settings.store.active = !settings.store.active; }}
-                    />
-                    <Menu.MenuItem id={PATTERNS.menuIds.configure} label="Configure Bahn Status" action={() => openStatusModal()} />
+                    {menuToggle && (
+                        <Menu.MenuCheckboxItem
+                            id={PATTERNS.menuIds.active}
+                            label="Bahn Status"
+                            checked={active}
+                            action={() => { settings.store.active = !settings.store.active; }}
+                        />
+                    )}
+                    {menuConfigure && <Menu.MenuItem id={PATTERNS.menuIds.configure} label="Configure Bahn Status" action={() => openStatusModal()} />}
                 </Menu.MenuGroup>
             );
         },

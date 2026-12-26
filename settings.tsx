@@ -41,6 +41,16 @@ export const settings = definePluginSettings({
         description: "Channel status when no departure matches or the train cannot be found.",
         default: "Keine Abfahrten",
     },
+    menuToggle: {
+        type: OptionType.BOOLEAN,
+        description: "Show the Bahn Status toggle in the voice channel context menu.",
+        default: true,
+    },
+    menuConfigure: {
+        type: OptionType.BOOLEAN,
+        description: "Show Configure Bahn Status in the voice channel context menu.",
+        default: true,
+    },
 }).withPrivateSettings<{
     mode?: Mode;
     station?: string;
