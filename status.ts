@@ -10,7 +10,7 @@ import { sleep } from "@utils/misc";
 import { type Channel } from "@vencord/discord-types";
 import { ChannelType } from "@vencord/discord-types/enums";
 import { findByCodeLazy, findByPropsLazy, findStoreLazy } from "@webpack";
-import { ChannelActions, ChannelStore, PermissionsBits, PermissionStore, UserStore, VoiceStateStore } from "@webpack/common";
+import { ChannelActions, ChannelStatusStore, ChannelStore, PermissionsBits, PermissionStore, UserStore, VoiceStateStore } from "@webpack/common";
 
 import { findStation, findTrain, nextDepartures, resolveTrainDate } from "./api";
 import { DEFAULT_STATUS_FORMAT, DEFAULT_TRAIN_FORMAT, formatDeparture, formatTrain } from "./format";
@@ -35,10 +35,7 @@ const logger = new Logger("BahnExpert");
 const ChannelSettingsActions = findByPropsLazy(...PATTERNS.webpack.channelSettingsActions) as {
     updateVoiceChannelStatus(channelId: string, status: string): Promise<{ status: number; }>;
 };
-const ChannelStatusStore = findStoreLazy(PATTERNS.webpack.channelStatusStore) as {
-    getChannelStatus(channel: Channel): string | undefined;
-    hasRequestedStatuses(guildId: string): boolean;
-};
+const GatewayConnectionStore = findStoreLazy(PATTERNS.webpack.gatewayConnectionStore) as { isConnected(): boolean; };
 const requestChannelStatuses = findByCodeLazy(...PATTERNS.webpack.requestChannelStatuses) as (guildId: string) => void;
 
 let owned: Owned | undefined;
@@ -48,6 +45,8 @@ let failures = 0;
 let running = false;
 /** Bumped whenever the status is let go, so an update still in flight drops its result. */
 let generation = 0;
+/** The status the last write replaced. Until Discord reports that write back, the store still shows this one. */
+let replaced: string | undefined;
 let queue = Promise.resolve();
 let stationCache: { term: string; evaNumber: string; } | undefined;
 let deferredSelect: unknown[] | undefined;
@@ -75,6 +74,7 @@ function myVoiceChannel(): Channel | undefined {
 
 async function release() {
     generation++;
+    replaced = undefined;
     const held = owned;
     if (!held) return;
     const channel = ChannelStore.getChannel(held.channelId);
@@ -114,7 +114,9 @@ async function compose(): Promise<string | undefined> {
 
 /** Updates the status once. Returns false when fetching or writing it failed, so the next try waits longer. */
 async function tick(): Promise<boolean> {
-    const channel = settings.store.active ? myVoiceChannel() : undefined;
+    // Before the gateway is ready the stores are empty, which would look like having left and drop the backup.
+    if (!GatewayConnectionStore.isConnected()) return true;
+    const channel = running && settings.store.active ? myVoiceChannel() : undefined;
     if (!channel) {
         await release();
         return true;
@@ -135,12 +137,14 @@ async function tick(): Promise<boolean> {
         const current = currentStatus(channel);
         if (current === undefined) return true;
         if (!owned) owned = { channelId: channel.id, lastWritten: "", backup: current };
-        else if (current && current !== owned.lastWritten) owned.backup = current;
+        else if (current === owned.lastWritten) replaced = undefined;
+        else if (current && current !== replaced) owned.backup = current;
         if (status === current) return true;
 
         const held = owned;
         const previous = held.lastWritten;
         held.lastWritten = status;
+        replaced = current;
         try {
             await ChannelSettingsActions.updateVoiceChannelStatus(channel.id, status);
         } catch (error) {
@@ -215,11 +219,9 @@ export function onVoiceStateUpdates(voiceStates: { userId: string; channelId?: s
 
 export async function start() {
     running = true;
-    const startedIn = ++generation;
     try {
         const stored = await DataStore.get<Owned>(STORE_KEY);
-        if (!running || startedIn !== generation) return;
-        owned = stored;
+        if (running) owned ??= stored;
     } catch (error) {
         logger.warn("Could not load the status backup", error);
     }

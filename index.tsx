@@ -6,7 +6,6 @@
 
 import { ApplicationCommandInputType, ApplicationCommandOptionType, findOption, sendBotMessage } from "@api/Commands";
 import { Button } from "@components/Button";
-import ErrorBoundary from "@components/ErrorBoundary";
 import { Logger } from "@utils/Logger";
 import definePlugin from "@utils/types";
 import { type Channel } from "@vencord/discord-types";
@@ -18,11 +17,10 @@ import { BahnExpertError } from "./bahn-expert-ts/src";
 import { CHAT_FORMAT, DEFAULT_TRAIN_FORMAT, formatDeparture, formatTrain } from "./format";
 import { PATTERNS } from "./patterns";
 import { settings } from "./settings";
-import { deferVoiceChannelSelect, onVoiceStateUpdates, start, stop } from "./status";
+import { deferVoiceChannelSelect, onVoiceStateUpdates, refresh, start, stop } from "./status";
 import { openStatusModal } from "./StatusModal";
 
 const logger = new Logger("BahnExpert");
-const ACTIVE_KEY: "active"[] = ["active"];
 
 function failure(error: unknown): string {
     logger.error("bahn.expert lookup failed", error);
@@ -30,21 +28,6 @@ function failure(error: unknown): string {
         ? `bahn.expert did not answer: ${error.message}`
         : "Something went wrong while asking bahn.expert.";
 }
-
-const ToolboxItems = ErrorBoundary.wrap(() => {
-    const { active } = settings.use(ACTIVE_KEY);
-    return (
-        <>
-            <Menu.MenuCheckboxItem
-                id={PATTERNS.menuIds.toolboxActive}
-                label="Bahn Status"
-                checked={active}
-                action={() => { settings.store.active = !settings.store.active; }}
-            />
-            <Menu.MenuItem id={PATTERNS.menuIds.toolboxConfigure} label="Configure Bahn Status" action={() => openStatusModal()} />
-        </>
-    );
-}, { noop: true });
 
 function ConfigureButton() {
     return <Button onClick={() => openStatusModal()}>Configure the status text</Button>;
@@ -140,7 +123,21 @@ export default definePlugin({
         },
     },
 
-    toolboxActions: () => <ToolboxItems />,
+    // The toolbox menu only accepts Menu components, so this can't be a component of its own.
+    toolboxActions() {
+        const { active } = settings.use(["active"]);
+        return (
+            <>
+                <Menu.MenuCheckboxItem
+                    id={PATTERNS.menuIds.toolboxActive}
+                    label="Bahn Status"
+                    checked={active}
+                    action={() => { settings.store.active = !active; }}
+                />
+                <Menu.MenuItem id={PATTERNS.menuIds.toolboxConfigure} label="Configure Bahn Status" action={() => openStatusModal()} />
+            </>
+        );
+    },
 
     patches: [
         {
@@ -157,6 +154,7 @@ export default definePlugin({
         VOICE_STATE_UPDATES({ voiceStates }: { voiceStates: { userId: string; channelId?: string | null; oldChannelId?: string | null; }[]; }) {
             return onVoiceStateUpdates(voiceStates);
         },
+        CONNECTION_OPEN: refresh,
     },
 
     start,

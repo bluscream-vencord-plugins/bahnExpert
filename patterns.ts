@@ -13,7 +13,7 @@ export const PATTERNS = {
     },
     webpack: {
         channelSettingsActions: ["updateVoiceChannelStatus", "updateChannel"],
-        channelStatusStore: "ChannelStatusStore",
+        gatewayConnectionStore: "GatewayConnectionStore",
         requestChannelStatuses: ['type:"FETCH_CHANNEL_INFO"', "requestChannelInfo("]
     },
     bahn: {
